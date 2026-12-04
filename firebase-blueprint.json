@@ -1,0 +1,281 @@
+{
+  "entities": {
+    "ShopProfile": {
+      "title": "ShopProfile",
+      "description": "Shop owner profile, store branding, reminder and backup preferences for Taqwa Smart Baki Khata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shop owner."
+        },
+        "shopName": {
+          "type": "string",
+          "description": "Display name of the grocery shop (default: Taqwa Store)."
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Optional owner display name."
+        },
+        "shopPhone": {
+          "type": "string",
+          "description": "Optional shop contact phone number."
+        },
+        "shopAddress": {
+          "type": "string",
+          "description": "Optional shop address."
+        },
+        "autoSmsReminderEnabled": {
+          "type": "boolean",
+          "description": "Whether automatic periodic SMS reminders are enabled."
+        },
+        "reminderIntervalDays": {
+          "type": "integer",
+          "description": "Days between overdue payment reminders."
+        },
+        "telegramAutoBackupEnabled": {
+          "type": "boolean",
+          "description": "Whether periodic 15-minute Telegram encrypted auto-backup is enabled."
+        },
+        "lastBackupAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the last completed backup."
+        },
+        "lastBackupStatus": {
+          "type": "string",
+          "enum": ["SUCCESS", "FAILED", "PENDING", "NEVER"],
+          "description": "Status of the most recent backup attempt."
+        },
+        "lastBackupHash": {
+          "type": "string",
+          "description": "SHA-256 hash of the last backed-up dataset for deduplication."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "shopName",
+        "autoSmsReminderEnabled",
+        "reminderIntervalDays",
+        "telegramAutoBackupEnabled",
+        "lastBackupAt",
+        "lastBackupStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "A grocery store customer with credit due balance and cumulative totals.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning shopkeeper."
+        },
+        "name": {
+          "type": "string",
+          "description": "Customer full name."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer mobile phone number."
+        },
+        "address": {
+          "type": "string",
+          "description": "Optional customer address."
+        },
+        "currentDue": {
+          "type": "number",
+          "description": "Current net due balance in BDT."
+        },
+        "totalBaki": {
+          "type": "number",
+          "description": "Cumulative total credit purchases in BDT."
+        },
+        "totalPaid": {
+          "type": "number",
+          "description": "Cumulative total payments collected in BDT."
+        },
+        "lastTransactionAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of most recent transaction for this customer."
+        },
+        "lastReminderSentAt": {
+          "type": "integer",
+          "description": "Optional epoch milliseconds when last due reminder was sent."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when customer was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when customer was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "phone",
+        "currentDue",
+        "totalBaki",
+        "totalPaid",
+        "lastTransactionAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BakiTransaction": {
+      "title": "BakiTransaction",
+      "description": "An individual credit (BAKI) or payment collection (PAYMENT) ledger entry with before and after balances.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning shopkeeper."
+        },
+        "customerId": {
+          "type": "string",
+          "description": "Document ID of the associated customer."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Denormalized customer name for fast dashboard and report display."
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Optional denormalized customer mobile number."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["BAKI", "PAYMENT"],
+          "description": "Transaction type: BAKI (credit purchase) or PAYMENT (cash received)."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive transaction amount in BDT."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional item description or payment note."
+        },
+        "balanceBefore": {
+          "type": "number",
+          "description": "Customer due balance immediately prior to this transaction."
+        },
+        "balanceAfter": {
+          "type": "number",
+          "description": "Customer due balance immediately after this transaction."
+        },
+        "transactionAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the transaction date and time."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when record was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "customerId",
+        "customerName",
+        "type",
+        "amount",
+        "balanceBefore",
+        "balanceAfter",
+        "transactionAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EncryptedBackupRecord": {
+      "title": "EncryptedBackupRecord",
+      "description": "AES-256-GCM encrypted backup snapshot of shop ledger data stored in cloud backup history.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning shopkeeper."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["CLOUD", "TELEGRAM", "MANUAL"],
+          "description": "Backup trigger source."
+        },
+        "checksum": {
+          "type": "string",
+          "description": "SHA-256 checksum of unencrypted backup JSON for deduplication."
+        },
+        "customerCount": {
+          "type": "integer",
+          "description": "Total number of customers in this backup."
+        },
+        "transactionCount": {
+          "type": "integer",
+          "description": "Total number of transactions in this backup."
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "Base64-encoded AES-256-GCM encrypted backup archive."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when backup was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when backup was updated."
+        }
+      },
+      "required": [
+        "userId",
+        "source",
+        "checksum",
+        "customerCount",
+        "transactionCount",
+        "encryptedPayload",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/ShopProfile" },
+      "description": "Shop profile and app preferences owned strictly by userId."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customers managed by the shopkeeper."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/BakiTransaction" },
+      "description": "All baki and payment transactions belonging to the shopkeeper."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/EncryptedBackupRecord" },
+      "description": "Encrypted cloud backup snapshots for one-tap restore across devices."
+    }
+  }
+}

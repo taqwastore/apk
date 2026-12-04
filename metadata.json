@@ -1,0 +1,6 @@
+{
+  "name": "Taqwa Smart Baki Khata",
+  "description": "Simple, secure, offline-first Bengali shop credit ledger (Baki Khata) with automatic Cloud & Telegram encrypted backup, due reminders via SMS/WhatsApp/imo, PDF reports, and PIN lock.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

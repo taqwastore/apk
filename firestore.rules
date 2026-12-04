@@ -1,0 +1,261 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNum(val) {
+      return val is int || val is float;
+    }
+
+    function isBoundedMoney(val) {
+      return isNum(val) && val >= -100000000 && val <= 100000000;
+    }
+
+    function isNonNegativeMoney(val) {
+      return isNum(val) && val >= 0 && val <= 100000000;
+    }
+
+    function isPositiveMoney(val) {
+      return isNum(val) && val > 0 && val <= 100000000;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidShopProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
+             isOptionalString(data, 'ownerName', 80) &&
+             isOptionalString(data, 'shopPhone', 25) &&
+             isOptionalString(data, 'shopAddress', 200) &&
+             data.autoSmsReminderEnabled is bool &&
+             data.reminderIntervalDays is int && data.reminderIntervalDays >= 1 && data.reminderIntervalDays <= 90 &&
+             data.telegramAutoBackupEnabled is bool &&
+             data.lastBackupAt is int && data.lastBackupAt >= 0 &&
+             data.lastBackupStatus is string && data.lastBackupStatus in ['SUCCESS', 'FAILED', 'PENDING', 'NEVER'] &&
+             isOptionalString(data, 'lastBackupHash', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomer(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 25 &&
+             isOptionalString(data, 'address', 200) &&
+             isBoundedMoney(data.currentDue) &&
+             isNonNegativeMoney(data.totalBaki) &&
+             isNonNegativeMoney(data.totalPaid) &&
+             data.lastTransactionAt is int && data.lastTransactionAt >= 0 &&
+             (!('lastReminderSentAt' in data) || data.lastReminderSentAt == null || (data.lastReminderSentAt is int && data.lastReminderSentAt >= 0)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.customerId is string && isValidId(data.customerId) &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             isOptionalString(data, 'customerPhone', 25) &&
+             data.type is string && data.type in ['BAKI', 'PAYMENT'] &&
+             isPositiveMoney(data.amount) &&
+             isOptionalString(data, 'note', 300) &&
+             isBoundedMoney(data.balanceBefore) &&
+             isBoundedMoney(data.balanceAfter) &&
+             data.transactionAt is int && data.transactionAt > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBackupRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.source is string && data.source in ['CLOUD', 'TELEGRAM', 'MANUAL'] &&
+             data.checksum is string && data.checksum.size() >= 8 && data.checksum.size() <= 128 &&
+             data.customerCount is int && data.customerCount >= 0 && data.customerCount <= 100000 &&
+             data.transactionCount is int && data.transactionCount >= 0 && data.transactionCount <= 1000000 &&
+             data.encryptedPayload is string && data.encryptedPayload.size() >= 1 && data.encryptedPayload.size() <= 500000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Shop Owner Profile & Preferences
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'shopName', 'autoSmsReminderEnabled', 'reminderIntervalDays',
+                         'telegramAutoBackupEnabled', 'lastBackupAt', 'lastBackupStatus',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'shopName', 'ownerName', 'shopPhone', 'shopAddress',
+                         'autoSmsReminderEnabled', 'reminderIntervalDays',
+                         'telegramAutoBackupEnabled', 'lastBackupAt', 'lastBackupStatus',
+                         'lastBackupHash', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShopProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidShopProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Update Shop Settings / Backup Metadata
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'shopName', 'ownerName', 'shopPhone', 'shopAddress',
+                           'autoSmsReminderEnabled', 'reminderIntervalDays',
+                           'telegramAutoBackupEnabled', 'lastBackupAt', 'lastBackupStatus',
+                           'lastBackupHash', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. Customers Subcollection
+      match /customers/{customerId} {
+        allow get: if isOwner(userId) && isValidId(customerId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(customerId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'phone', 'currentDue', 'totalBaki',
+                           'totalPaid', 'lastTransactionAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'phone', 'address', 'currentDue', 'totalBaki',
+                           'totalPaid', 'lastTransactionAt', 'lastReminderSentAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCustomer(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(customerId) &&
+                         isValidCustomer(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Edit Customer Profile Details
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'phone', 'address', 'updatedAt'
+                           ]) ||
+                           // Action: Update Balances / Ledger Recalculation / Reminder Timestamp
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'phone', 'address', 'currentDue', 'totalBaki',
+                             'totalPaid', 'lastTransactionAt', 'lastReminderSentAt', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(customerId);
+      }
+
+      // 3. Baki & Payment Transactions Subcollection
+      match /transactions/{transactionId} {
+        allow get: if isOwner(userId) && isValidId(transactionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'customerId', 'customerName', 'type', 'amount',
+                           'balanceBefore', 'balanceAfter', 'transactionAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'customerId', 'customerName', 'customerPhone',
+                           'type', 'amount', 'note', 'balanceBefore', 'balanceAfter',
+                           'transactionAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTransaction(incoming(), userId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/customers/$(incoming().customerId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().customerId == existing().customerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Correct Transaction Amount, Type, Note, Date, or Recalculated Balances
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'customerName', 'customerPhone', 'type', 'amount', 'note',
+                             'balanceBefore', 'balanceAfter', 'transactionAt', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(transactionId);
+      }
+
+      // 4. Encrypted Cloud Backup Snapshots Subcollection
+      match /backups/{backupId} {
+        allow get: if isOwner(userId) && isValidId(backupId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(backupId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'source', 'checksum', 'customerCount',
+                           'transactionCount', 'encryptedPayload', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'source', 'checksum', 'customerCount',
+                           'transactionCount', 'encryptedPayload', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidBackupRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(backupId) &&
+                         isValidBackupRecord(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Update Latest Snapshot Payload In-Place (Deduplicated Safe Overwrite)
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'source', 'checksum', 'customerCount', 'transactionCount',
+                             'encryptedPayload', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(backupId);
+      }
+    }
+  }
+}
